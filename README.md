@@ -21,7 +21,7 @@ pi install npm:pi-actors
 
 | Tool | What it does |
 |---|---|
-| `spawn{task, name?, model?, thinking?, fast?, fork?, cwd?, pane?, timeout_minutes?, resume?}` | Starts a child and returns its id at once. `fork: true` gives it a copy of this conversation. `timeout_minutes` stops it after that long. `resume: "<id>"` restarts an ended child with its conversation. `pane: true` runs it in a visible herdr or tmux pane. |
+| `spawn{task, name?, model?, thinking?, fast?, fork?, cwd?, pane?, timeout_minutes?, resume?}` | Starts a child and returns its id at once. `fork: true` gives it a copy of this conversation. `timeout_minutes` stops it after that long. `resume: "<id>"` restarts an ended child with its conversation. `pane: true` runs it in a visible herdr, tmux or Rex pane. |
 | `send{to, text, reply_to?, urgent?}` | Messages any live agent in the tree, or `"parent"`. It doesn't wait. `reply_to` answers a message; `urgent` interrupts before the next turn. |
 | `stop{id}` | Stops a descendant and its children. |
 
@@ -55,7 +55,7 @@ Below the editor: `pi-actors · 2 live (1 active)`, or `pi-actors · 2 active` w
 
 ## Panes (optional)
 
-Inside [herdr](https://herdr.dev) or tmux, `pane: true` puts a child in its own pane, where you can watch it and talk to it. Elsewhere, `pane: true` fails with a clear message; everything else works in a plain terminal.
+Inside [herdr](https://herdr.dev), tmux or Rex, `pane: true` puts a child in its own pane, where you can watch it and talk to it. Elsewhere, `pane: true` fails with a clear message; everything else works in a plain terminal.
 
 ## Commands
 
@@ -69,7 +69,14 @@ Inside [herdr](https://herdr.dev) or tmux, `pane: true` puts a child in its own 
 `~/.pi/agent/pi-actors.json`:
 
 ```json
-{ "maxDepth": 2, "maxSpawns": 50, "keepFinishedDays": 7, "maxStateMB": 2048, "maxLogMB": 4, "brokerDownMinutes": 30 }
+{
+  "maxDepth": 2,
+  "maxSpawns": 50,
+  "keepFinishedDays": 7,
+  "maxStateMB": 2048,
+  "maxLogMB": 4,
+  "brokerDownMinutes": 30
+}
 ```
 
 - **`maxDepth`:** levels of children allowed below you.
@@ -92,7 +99,7 @@ Design (`designs/pi-actors.md`), spec (`specs/pi-actors.md`) and formal models (
 ## Requirements
 
 - pi 1.0 or newer on Node 22.18 or newer.
-- Optional: herdr 0.9+ or tmux 3.2+ for panes.
+- Optional: herdr 0.9+, tmux 3.2+ or Rex for panes.
 
 ## Development
 

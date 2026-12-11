@@ -11,7 +11,7 @@ export interface LaunchOptions {
 	treeId: string;
 	rootCwd: string;
 	limits?: Partial<Limits>;
-	mux?: "herdr" | "tmux";
+	mux?: "herdr" | "tmux" | "rex";
 	rootPaneId?: string;
 	childArgs?: string[];
 	childCommand?: string[];

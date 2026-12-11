@@ -21,7 +21,7 @@ import { type AgentItem, agentLine, editorFocused, endedRoots, initialState, ite
 import { captureRunner, readSession, renderDelivery, Transcript } from "./client/transcript.ts";
 import type { Snapshot } from "./client/connection.ts";
 import { fastPayload, supportsFast } from "./client/fast.ts";
-import { closeOwnPaneOnExit, detectMux, paneAgentName, stateRoot, writeFileAtomicSync } from "./runtime.ts";
+import { closeOwnPaneOnExit, detectMux, paneAgentName, rexFocusArgs, stateRoot, writeFileAtomicSync } from "./runtime.ts";
 import { type Limits, type Message, TIMING } from "./protocol.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -524,9 +524,10 @@ export default function piActors(pi: ExtensionAPI) {
 		const pane = lastSnap.agents.find((a) => a.id === action.id)?.paneId;
 		const [cmd, args] =
 			where?.mux === "herdr" ? ["herdr", ["agent", "focus", paneAgentName(lastSnap.treeId, action.id)]]
+			: where?.mux === "rex" && pane ? [process.env.REX_BIN ?? "rex", rexFocusArgs(pane)]
 			: where?.mux === "tmux" && pane ? ["tmux", ["select-window", "-t", pane, ";", "select-pane", "-t", pane]]
 			: [undefined, []];
-		if (!cmd) return ctx.ui.notify(`Cannot focus ${action.id}: no herdr or tmux pane known.`, "warning");
+		if (!cmd) return ctx.ui.notify(`Cannot focus ${action.id}: no herdr, tmux or Rex pane known.`, "warning");
 		await new Promise<void>((done) =>
 			execFile(cmd, args as string[], (err, _out, stderr) => {
 				if (err) ctx.ui.notify(`Focus ${action.id} failed: ${(stderr || err.message).trim()}`, "warning");
@@ -721,7 +722,7 @@ export default function piActors(pi: ExtensionAPI) {
 			fast: Type.Optional(Type.Boolean({ description: "Run the child in the model's fast mode where available (Anthropic and OpenAI models); costs more." })),
 			fork: Type.Optional(Type.Boolean({ description: "Start from a copy of this conversation instead of a fresh context." })),
 			cwd: Type.Optional(Type.String({ description: "Working directory, e.g. a git worktree." })),
-			pane: Type.Optional(Type.Boolean({ description: "Run in a visible pane the user can watch and talk to; runs the user starts there are not reported (only when pi runs inside herdr or tmux)." })),
+			pane: Type.Optional(Type.Boolean({ description: "Run in a visible pane the user can watch and talk to; runs the user starts there are not reported (only when pi runs inside herdr, tmux or Rex)." })),
 			timeout_minutes: Type.Optional(Type.Number({ description: "Stop the child this many minutes after it starts (machine sleep not counted)." })),
 			resume: Type.Optional(Type.String({ description: "Id of your ended child to restart with its conversation, instead of starting a new one." })),
 		}),
@@ -738,7 +739,7 @@ export default function piActors(pi: ExtensionAPI) {
 				const model = p.model ? (slash > 0 ? ctx.modelRegistry.find(p.model.slice(0, slash), p.model.slice(slash + 1)) : undefined) : ctx.model;
 				if (model && !supportsFast(model)) throw new Error(`fast: ${model.provider}/${model.id} has no fast mode; use an Anthropic or OpenAI model, or omit fast.`);
 			}
-			if (p.pane && !detectMux()) throw new Error("pane: true needs pi to run inside herdr or tmux; omit pane to run the child headless.");
+			if (p.pane && !detectMux()) throw new Error("pane: true needs pi to run inside herdr, tmux or Rex; omit pane to run the child headless.");
 			const r = await op(ctx, "spawn", {
 				req: { name: p.name, task: p.task, model: p.model, thinking: p.thinking, fast: p.fast, context: p.fork ? "fork" : "fresh", cwd, placement: p.pane ? "pane" : "headless", timeoutS: p.timeout_minutes ? p.timeout_minutes * 60 : undefined, resume: p.resume },
 			}, signal);

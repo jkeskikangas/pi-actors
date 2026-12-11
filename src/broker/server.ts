@@ -4,11 +4,12 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
-import { closePane, herdrAvailable, listPanes, paneAgentName, paneForegroundGroup, startPane } from "../placement/pane.ts";
+import { closePane, herdrAvailable, listPanes, paneForegroundGroup, startPane } from "../placement/pane.ts";
+import { closeRexBlock, listRexBlocks, rexAvailable, rexBlockPid, startRexBlock } from "../placement/rex.ts";
 import { closeTmuxPane, listTmuxPanes, startTmuxPane, tmuxAvailable, tmuxPanePid } from "../placement/tmux.ts";
 import { signalGroup, startHeadless } from "../placement/headless.ts";
 import { decode, encode, LIMITS, PROTO, TIMING } from "../protocol.ts";
-import { acquireLock, brokerDownMs, type Config, ensureDir, ensurePrivateDir, holdsLock, pidAlive, releaseLock, writeFileAtomicSync } from "../runtime.ts";
+import { acquireLock, brokerDownMs, type Config, ensureDir, ensurePrivateDir, holdsLock, paneAgentName, pidAlive, releaseLock, writeFileAtomicSync } from "../runtime.ts";
 import { apply, type Effect, type Event, finished, initial, nextDeadline, replay, ROOT, type SpawnRequest, type TreeState, UNSYNCED_EVENTS } from "../tree.ts";
 import { EventLog } from "./log.ts";
 
@@ -191,19 +192,20 @@ export async function startBroker(dir: string, sock: string, config: Config): Pr
 	// ------------------------------------------------------------ the root's multiplexer (optional)
 
 	const mux = {
-		available: () => (config.mux === "tmux" ? tmuxAvailable(config.rootPaneId) : config.mux === "herdr" ? herdrAvailable(config.rootPaneId) : Promise.resolve(false)),
+		available: () => (config.mux === "rex" ? rexAvailable(config.rootPaneId) : config.mux === "tmux" ? tmuxAvailable(config.rootPaneId) : config.mux === "herdr" ? herdrAvailable(config.rootPaneId) : Promise.resolve(false)),
 		start: async (id: string, cwd: string, piArgs: string[]): Promise<string> => {
-			if (config.mux === "tmux") {
-				// A tmux pane starts with tmux's environment: pass what the child needs explicitly.
+			if (config.mux === "tmux" || config.mux === "rex") {
+				// A tmux pane / Rex block starts with its own environment: pass what the child needs explicitly.
 				const env: Record<string, string> = {};
 				for (const k of ["PI_ACTORS_HOME", "PI_ACTORS_SOCKET_DIR", "PATH"]) if (process.env[k]) env[k] = process.env[k]!;
-				return startTmuxPane(config.rootPaneId!, cwd, [...config.piCommand, ...piArgs], env);
+				const start = config.mux === "rex" ? startRexBlock : startTmuxPane;
+				return start(config.rootPaneId!, cwd, [...config.piCommand, ...piArgs], env);
 			}
 			return (await startPane(config.rootPaneId!, paneAgentName(config.treeId, id), cwd, piArgs)).paneId;
 		},
-		pid: (pane: string) => (config.mux === "tmux" ? tmuxPanePid(pane) : paneForegroundGroup(pane)),
-		list: () => (config.mux === "tmux" ? listTmuxPanes() : listPanes()),
-		close: (pane: string) => (config.mux === "tmux" ? closeTmuxPane(pane) : closePane(pane)),
+		pid: (pane: string) => (config.mux === "rex" ? rexBlockPid(pane) : config.mux === "tmux" ? tmuxPanePid(pane) : paneForegroundGroup(pane)),
+		list: () => (config.mux === "rex" ? listRexBlocks() : config.mux === "tmux" ? listTmuxPanes() : listPanes()),
+		close: (pane: string) => (config.mux === "rex" ? closeRexBlock(pane) : config.mux === "tmux" ? closeTmuxPane(pane) : closePane(pane)),
 	};
 
 	// ------------------------------------------------------------ placement
@@ -244,7 +246,7 @@ export async function startBroker(dir: string, sock: string, config: Config): Pr
 		const piArgs = childArgs(id, inc, spec, parentSession, resumeSession);
 		try {
 			if (spec.placement === "pane") {
-				if (!(await mux.available())) throw new Error("no terminal multiplexer (herdr or tmux) for a pane child");
+				if (!(await mux.available())) throw new Error("no terminal multiplexer (herdr, tmux or Rex) for a pane child");
 				const paneId = await mux.start(id, cwd, piArgs);
 				panes.set(id, paneId);
 				run({ type: "placed", id, inc, paneId }); // logged: survives broker restarts (F5)

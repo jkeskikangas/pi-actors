@@ -47,6 +47,9 @@ test("the innermost multiplexer wins: tmux inside herdr places panes in tmux", (
 	assert.deepEqual(detectMux({ HERDR_ENV: "1", HERDR_PANE_ID: "w1:p2", TMUX: "/tmp/tmux-1/default,1,0", TMUX_PANE: "%3" }), { mux: "tmux", pane: "%3" });
 	assert.deepEqual(detectMux({ HERDR_ENV: "1", HERDR_PANE_ID: "w1:p2" }), { mux: "herdr", pane: "w1:p2" });
 	assert.equal(detectMux({}), undefined);
+	assert.deepEqual(detectMux({ REX_BLOCK: "block:1", TERM_PROGRAM: "rex" }), { mux: "rex", pane: "block:1" });
+	assert.deepEqual(detectMux({ REX_BLOCK: "block:1", TMUX: "x", TMUX_PANE: "%1" }), { mux: "tmux", pane: "%1" });
+	assert.equal(detectMux({ REX_BLOCK: "block:1", TERM_PROGRAM: "iTerm" }), undefined);
 });
 
 test("N2: racing to take over a stale lock (dead pid), exactly one contender wins", async () => {

@@ -55,7 +55,7 @@ export interface Config {
 	/** Snapshot directory every process of this tree runs from. */
 	runtimeDir: string;
 	/** Terminal multiplexer the root runs in (pane placement), and the root's pane there. */
-	mux?: "herdr" | "tmux";
+	mux?: "herdr" | "tmux" | "rex";
 	rootPaneId?: string;
 	/** Extra pi arguments for every child (tests use this to add a scripted provider). */
 	childArgs?: string[];
@@ -382,8 +382,12 @@ export const paneAgentName = (treeId: string, id: string) =>
  * Which multiplexer this process runs in, if any. The innermost wins: tmux sets TMUX only for its
  * own panes, while herdr's variables are also inherited by a tmux started inside herdr.
  */
-export function detectMux(env: NodeJS.ProcessEnv = process.env): { mux: "herdr" | "tmux"; pane: string } | undefined {
+export function detectMux(env: NodeJS.ProcessEnv = process.env): { mux: "herdr" | "tmux" | "rex"; pane: string } | undefined {
 	if (env.TMUX && env.TMUX_PANE) return { mux: "tmux", pane: env.TMUX_PANE };
 	if (env.HERDR_ENV === "1" && env.HERDR_PANE_ID) return { mux: "herdr", pane: env.HERDR_PANE_ID };
+	if (env.REX_BLOCK && (!env.TERM_PROGRAM || env.TERM_PROGRAM === "rex")) return { mux: "rex", pane: env.REX_BLOCK };
 	return undefined;
 }
+
+/** The rex arguments that focus a block. */
+export const rexFocusArgs = (blockId: string): string[] => ["block", "focus", blockId];

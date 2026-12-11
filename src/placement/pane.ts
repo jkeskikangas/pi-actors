@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { paneAgentName } from "../runtime.ts";
 
-export { paneAgentName };
+
 
 export interface PaneHandle {
 	paneId: string;
