@@ -22,7 +22,7 @@ pi install npm:pi-actors
 | Tool | What it does |
 |---|---|
 | `spawn{task, name?, model?, thinking?, fast?, fork?, cwd?, pane?, timeout_minutes?, resume?}` | Starts a child and returns its id at once. `fork: true` gives it a copy of this conversation. `timeout_minutes` stops it after that long. `resume: "<id>"` restarts an ended child with its conversation. `pane: true` runs it in a visible herdr, tmux or Rex pane. |
-| `send{to, text, reply_to?, urgent?}` | Messages any live agent in the tree, or `"parent"`. It doesn't wait. `reply_to` answers a message; `urgent` interrupts before the next turn. |
+| `send{to, text?, reply_to?, urgent?, interrupt?}` | Messages any live agent in the tree, or `"parent"`. `reply_to` answers a message; `urgent` steers before the next turn without cancelling tools. `interrupt: true` requests cancellation of a connected descendant's current run without ending its session, then delivers `text` if supplied. Omit `text` (or use an empty string) to interrupt without a follow-up. |
 | `stop{id}` | Stops a descendant and its children. |
 
 What arrives by itself:

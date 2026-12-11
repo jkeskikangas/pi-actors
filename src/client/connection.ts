@@ -47,7 +47,7 @@ const WATCHDOG_MS = 1000;
 const LATE_MS = 5000;
 
 /**
- * Events: "welcome", "mail" (urgent), "terminate" (reason), "superseded",
+ * Events: "welcome", "mail" (urgent), "interrupt", "terminate" (reason), "superseded",
  * "rejected" (reason), "lost" (no broker within the grace period).
  */
 export class Client extends EventEmitter {
@@ -249,6 +249,9 @@ export class Client extends EventEmitter {
 				}
 				case "mail":
 					this.emit("mail", !!f.urgent);
+					break;
+				case "interrupt":
+					this.emit("interrupt");
 					break;
 				case "terminate":
 					this.emit("terminate", f.reason);

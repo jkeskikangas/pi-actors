@@ -86,7 +86,7 @@ export type Event =
 	| { type: "hello"; now: number; id: string; inc: number; pid: number; sessionId?: string; sessionFile?: string; ownsPid: boolean; recordedPidAlive?: boolean }
 	| { type: "disconnect"; now: number; id: string; conn: number }
 	| { type: "spawn"; now: number; from: string; seq: number; req: SpawnRequest; resumeProcGone?: boolean }
-	| { type: "send"; now: number; from: string; seq: number; to: string; kind: Exclude<MessageKind, "down">; body: string; tag?: string; ref?: string; urgent?: boolean }
+	| { type: "send"; now: number; from: string; seq: number; to: string; kind: Exclude<MessageKind, "down">; body: string; tag?: string; ref?: string; urgent?: boolean; interrupt?: boolean }
 	| { type: "exit"; now: number; from: string; seq: number; result: string; truncated: boolean; error?: boolean }
 	| { type: "kill"; now: number; from: string; seq: number; target: string }
 	/** Remove an ended agent and its ended subtree from the tree (the panel's "clear"). */
@@ -113,6 +113,7 @@ export type Effect =
 	| { type: "superseded"; id: string; conn: number }
 	| { type: "fetched"; to: string; fetchId: string; message: Message | null }
 	| { type: "notify"; id: string; urgent: boolean }
+	| { type: "interrupt"; id: string }
 	| { type: "start"; id: string; inc: number; spec: SpawnRequest; parentSessionFile?: string; resumeSessionFile?: string }
 	| { type: "terminate"; id: string; reason: string }
 	| { type: "signal"; id: string; sig: "TERM" | "KILL" }
@@ -441,10 +442,19 @@ function send(st: TreeState, sender: Agent, ev: Extract<Event, { type: "send" }>
 	if (target.status === "down" || target.status === "killing" || target.status === "exiting") {
 		return fail("target_down", target.reason ?? target.status);
 	}
+	if (ev.interrupt) {
+		if (!ancestors(st, target).slice(1).some((a) => a.id === sender.id)) return fail("not_authorized");
+		if (target.status !== "live") return fail("not_live", "interrupt requires a connected descendant");
+		if (!ev.body) {
+			fx.push({ type: "interrupt", id: ev.to });
+			return { ok: true, type: "done" };
+		}
+	}
 	const box = mailCounts(st, ev.to);
 	if (box.count >= LIMITS.mailboxCount || box.bytes + byteLength(ev.body) > LIMITS.mailboxBytes) return fail("mailbox_full");
 	enqueue(st, { id: msgId, from: sender.id, to: ev.to, kind: "mail", body: ev.body, tag: ev.tag, ref: ev.ref, urgent: ev.urgent });
-	fx.push({ type: "notify", id: ev.to, urgent: !!ev.urgent });
+	if (ev.interrupt) fx.push({ type: "interrupt", id: ev.to });
+	fx.push({ type: "notify", id: ev.to, urgent: !!ev.urgent && !ev.interrupt });
 	return { ok: true, type: "accepted", msgId };
 }
 

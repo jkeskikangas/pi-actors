@@ -66,6 +66,7 @@ export default function piActors(pi: ExtensionAPI) {
 	/** Mail the broker announced that waits there for the next delivery point; urgent mail among it. */
 	let mailOwed = false;
 	let urgentOwed = false;
+	let interrupting = false;
 
 	const isChild = () => !!pi.getFlag("actors-id");
 
@@ -145,6 +146,11 @@ export default function piActors(pi: ExtensionAPI) {
 			if (!current()) return;
 			onMail(urgent);
 			void refreshUi();
+		});
+		c.on("interrupt", () => {
+			if (!current() || !ctxRef || idle || ctxRef.isIdle() || interrupting) return;
+			interrupting = true;
+			ctxRef.abort();
 		});
 		c.on("terminate", () => current() && terminate());
 		const gone = (orphaned: boolean) => {
@@ -288,13 +294,20 @@ export default function piActors(pi: ExtensionAPI) {
 	async function deliver(lastTurn = false) {
 		const c = client;
 		const room = mailroom;
-		if (!c || !room) return;
+		if (!c || !room || interrupting) return;
 		// At most one delivery waits in pi's queues: the next one goes once it is in the session, whole and in order.
 		if (room.waiting(ctxRef?.sessionManager.getEntries() ?? [])) return;
 		const urgent = urgentOwed;
 		mailOwed = urgentOwed = false;
 		const max = 50;
 		const batch = await room.drain(c, max);
+		if (interrupting) {
+			// The abort may arrive while fetching. Keep this batch in the broker until settle.
+			for (const id of room.reclaim(ctxRef?.sessionManager.getEntries() ?? [], 0)) c.release(id);
+			mailOwed = true;
+			urgentOwed ||= urgent;
+			return;
+		}
 		if (batch.length >= max) {
 			// More may wait in the broker: the next delivery point takes it.
 			mailOwed = true;
@@ -668,6 +681,8 @@ export default function piActors(pi: ExtensionAPI) {
 		return messages ? { messages } : undefined;
 	});
 	pi.on("agent_settled", async (e, ctx) => {
+		const interrupted = interrupting;
+		interrupting = false;
 		idle = true;
 		abortedAt = (e as { aborted?: boolean } | undefined)?.aborted ? Date.now() : undefined;
 		tools.clear();
@@ -675,13 +690,13 @@ export default function piActors(pi: ExtensionAPI) {
 		ackPersisted(ctx);
 		// Pushes pi dropped (its queues are cleared on Esc) never reached the session: release their
 		// leases and deliver them again (F4).
-		if (client && mailroom) for (const id of mailroom.reclaim(ctx.sessionManager.getEntries())) client.release(id);
+		if (client && mailroom) for (const id of mailroom.reclaim(ctx.sessionManager.getEntries(), interrupted ? 0 : undefined)) client.release(id);
 		// A child's final answer is its report (no exit tool to forget). A failed provider request can
 		// have no text, or leave an earlier partial answer behind: the failure is the report.
 		const report = lastAssistantError ? `Run failed: ${lastAssistantError}` : lastAssistantText;
 		lastAssistantText = "";
 		lastAssistantError = undefined;
-		if (isChild() && client && parent && report.trim() && !lastRunInteractive) {
+		if (!interrupted && isChild() && client && parent && report.trim() && !lastRunInteractive) {
 			const body = cutReport(report, ctx.sessionManager.getSessionFile());
 			await client.op("send", { to: parent, kind: "mail", tag: "report", body });
 		}
@@ -766,7 +781,8 @@ export default function piActors(pi: ExtensionAPI) {
 		promptSnippet: "message other agents",
 		parameters: Type.Object({
 			to: Type.String({ description: "Agent id, or \"parent\"." }),
-			text: Type.String(),
+			text: Type.Optional(Type.String({ description: "Message to deliver. Omit only for an interrupt without a follow-up." })),
+			interrupt: Type.Optional(Type.Boolean({ description: "Abort a connected descendant's current run without stopping it. Deliver text, if any, after the abort." })),
 			reply_to: Type.Optional(Type.String({ description: "The msg id you are answering." })),
 			urgent: Type.Optional(Type.Boolean({ description: "Deliver mid-turn instead of after the recipient's current run." })),
 		}),
@@ -775,8 +791,14 @@ export default function piActors(pi: ExtensionAPI) {
 			await connect(ctx, signal);
 			const to = p.to === "parent" ? parent : p.to;
 			if (!to) throw new Error("this agent has no parent; ask the user directly");
-			const r = await op(ctx, "send", { to, kind: "mail", body: p.text, ref: p.reply_to, urgent: !!p.urgent }, signal);
+			if (p.text === undefined && !p.interrupt) throw new Error("text is required unless interrupt is true");
+			const r = await op(ctx, "send", { to, kind: "mail", body: p.text, ref: p.reply_to, urgent: !!p.urgent, interrupt: !!p.interrupt }, signal);
 			if (!r.ok) throw new Error(failText(r));
+			if (r.type === "done") {
+				awaitingReport.delete(to);
+				updateWaiting();
+				return text(`Interrupt requested for ${to}.`);
+			}
 			if (myChildren.has(to)) awaitingReport.add(to); // only a direct child owes us a report (F12)
 			updateWaiting();
 			return text(`Sent (msg ${(r as { msgId: string }).msgId}).`);

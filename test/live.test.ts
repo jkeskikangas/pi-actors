@@ -32,7 +32,7 @@ after(() => {
 const base = ["--mode", "rpc", "-ne", "-ns", "-np", "-nc", "--no-themes", "--offline"];
 
 
-function runRoot(rootFixture: string, prompt: string, until: string) {
+function runRoot(rootFixture: string, prompt: string, until: string, timeout = 110_000) {
 	const env = {
 		...process.env,
 		PI_ACTORS_HOME: join(home, "h"),
@@ -45,7 +45,10 @@ function runRoot(rootFixture: string, prompt: string, until: string) {
 	let stderr = "";
 	const texts: string[] = [];
 	const done = new Promise<string[]>((resolve, reject) => {
-		const timer = setTimeout(() => reject(new Error(`timeout; messages: ${JSON.stringify(texts)}\nstderr: ${stderr.slice(-3000)}`)), 110_000);
+		const timer = setTimeout(() => {
+			pi.stdin.end();
+			reject(new Error(`timeout; messages: ${JSON.stringify(texts)}\nstderr: ${stderr.slice(-3000)}`));
+		}, timeout);
 		pi.stdout.on("data", (d) => {
 			buf += d;
 			let i: number;
@@ -74,6 +77,11 @@ function runRoot(rootFixture: string, prompt: string, until: string) {
 	pi.stdin.write(`${JSON.stringify({ id: "1", type: "prompt", message: prompt })}\n`);
 	return done;
 }
+
+test("interrupt cancels a real in-flight bash tool and the same child answers the follow-up", { timeout: 30_000 }, async () => {
+	const texts = await runRoot("./fixtures/faux-root-interrupt.ts", "begin interrupt test", "INTERRUPT DONE", 25_000);
+	assert.ok(texts.some((t) => t.includes("INTERRUPT DONE: same child PID replied")), texts.join("\n"));
+});
 
 test("fork: the child inherits the parent's conversation and runs on another model", { timeout: 120_000 }, async () => {
 	const texts = await runRoot("./fixtures/faux-root-fork.ts", "start SECRET-42", "FORK DONE");

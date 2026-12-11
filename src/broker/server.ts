@@ -163,6 +163,9 @@ export async function startBroker(dir: string, sock: string, config: Config): Pr
 			case "notify":
 				send(agentConn.get(e.id), { t: "mail", urgent: e.urgent });
 				break;
+			case "interrupt":
+				send(agentConn.get(e.id), { t: "interrupt" });
+				break;
 			case "terminate":
 				send(agentConn.get(e.id), { t: "terminate", reason: e.reason });
 				break;
@@ -369,7 +372,7 @@ export async function startBroker(dir: string, sock: string, config: Config): Pr
 					if (agentConn.get(id) !== c) return send(c, { t: "resp", seq, response: { ok: false, error: "not_live", detail: "not the current connection" } });
 					run({ type: "spawn", now, from: id, seq, req, resumeProcGone });
 				}
-				else if (op === "send") run({ type: "send", now, from: id, seq, to: String(f.to ?? ""), kind: f.kind as "mail", body: String(f.body ?? ""), tag: f.tag as string | undefined, ref: f.ref as string | undefined, urgent: !!f.urgent });
+				else if (op === "send") run({ type: "send", now, from: id, seq, to: String(f.to ?? ""), kind: f.kind as "mail", body: String(f.body ?? ""), tag: f.tag as string | undefined, ref: f.ref as string | undefined, urgent: !!f.urgent, interrupt: f.interrupt === true });
 				else if (op === "exit") run({ type: "exit", now, from: id, seq, result: String(f.result ?? ""), truncated: !!f.truncated, error: !!f.error });
 				else if (op === "kill") run({ type: "kill", now, from: id, seq, target: String(f.target) });
 				else if (op === "forget") run({ type: "forget", now, from: id, seq, target: String(f.target) });

@@ -59,6 +59,22 @@ function withChild() {
 
 const downs = (st: TreeState, id: string) => (st.mailbox[st.agents[id].parent!] ?? []).filter((m) => m.kind === "down" && JSON.parse(m.body).id === id);
 
+test("interrupt is a one-shot effect restricted to connected descendants", () => {
+	const d = withChild();
+	assert.equal(d.spawn("a", { name: "b" }).ok, true);
+	d.start("a.b", 300);
+	assert.deepEqual(d.send("a", ROOT, "no", { interrupt: true }), { ok: false, error: "not_authorized", detail: undefined });
+	const ev: Event = { type: "send", now: 0, from: ROOT, seq: d.nextSeq(ROOT), to: "a.b", kind: "mail", body: "new task", interrupt: true };
+	assert.deepEqual(d.run(ev).slice(0, 2), [{ type: "interrupt", id: "a.b" }, { type: "notify", id: "a.b", urgent: false }]);
+	assert.ok(d.run(ev).every((e) => e.type === "respond"), "retry must not abort a newer turn");
+	assert.equal(d.st.agents["a.b"].status, "live");
+	assert.equal(d.st.mailbox["a.b"].filter((m) => m.body === "new task").length, 1);
+	assert.deepEqual(d.send(ROOT, "a.b", "", { interrupt: true }), { ok: true, type: "done" });
+	assert.equal(d.st.mailbox["a.b"].length, 2, "abort-only does not enqueue mail");
+	d.run({ type: "disconnect", now: 0, id: "a.b", conn: d.st.agents["a.b"].conn });
+	assert.match(JSON.stringify(d.send(ROOT, "a.b", "", { interrupt: true })), /not_live/);
+});
+
 // ---- the Quint scenarios ------------------------------------------------------------
 
 test("redelivery after reload: unacked message comes back, lease released on disconnect", () => {
