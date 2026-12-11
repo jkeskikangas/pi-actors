@@ -62,6 +62,8 @@ export interface Agent {
 	pendingReason?: string;
 	exitResult?: { result: string; truncated: boolean; error: boolean };
 	timeoutAt?: number;
+	/** When the current incarnation was spawned (moved by sleep like the timeout, so elapsed matches it). */
+	startedAt?: number;
 	/** DOWN obligations held for this agent (children it spawned) plus its queued DOWN notices. */
 	reserve: number;
 	reason?: string;
@@ -396,6 +398,7 @@ function spawn(st: TreeState, parent: Agent, ev: Extract<Event, { type: "spawn" 
 	child.spec = { ...req, fast: req.fast ?? (req.resume ? child.spec?.fast : undefined), resume: undefined };
 	child.deadline = ev.now + TIMING.startMs;
 	child.timeoutAt = req.timeoutS ? ev.now + req.timeoutS * 1000 : undefined;
+	child.startedAt = ev.now;
 	for (const x of chain) x.spawns += 1;
 	parent.reserve += 1;
 	enqueue(st, { id: brokerId(st), from: parent.id, to: child.id, kind: "mail", body: req.task, tag: "task" });
@@ -621,6 +624,7 @@ function slept(st: TreeState, ms: number) {
 	for (const a of Object.values(st.agents)) {
 		if (a.deadline !== undefined) a.deadline += ms;
 		if (a.timeoutAt !== undefined) a.timeoutAt += ms;
+		if (a.startedAt !== undefined) a.startedAt += ms;
 		if (a.killStart !== undefined) a.killStart += ms;
 	}
 }

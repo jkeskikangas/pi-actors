@@ -39,9 +39,10 @@ A typical pattern: start a few children, end the turn, and act on their reports 
 
 ## The agents panel
 
-While subagents are working (not idle), a line under the editor says how many: `pi-actors · 2 subagents running`. Press **↓ on an empty editor**, or run `/actors`, to open the panel. It takes the editor's place, like pi's own selectors.
+While subagents are live, a line under the editor says how many, and how many are working (not idle): `pi-actors · 2 live (1 active)`, or `pi-actors · 2 active` when all are. Press **↓ on an empty editor**, or run `/actors`, to open the panel. It takes the editor's place, like pi's own selectors.
 
-- **Running agents come first**, in tree order, with their status, model and placement.
+- **Running agents come first**, in tree order, with what they are doing (`idle`, `thinking`, or the tool, like `bash: cargo test -p …`), their resolved model (inherited too), how long they have run (`14m`, or `14m/20m` against a timeout) and placement. Idle agents are dim, with a hollow mark.
+- **Stopped children of a running agent fold under it**, `▸ 20 stopped`: that agent may still resume them, so only it can clear them. Enter unfolds them.
 - **Ended agents fold into one row**, `▸ 5 ended`. Enter unfolds it. Their transcripts stay readable until you clear them.
 - **Enter** shows an agent's transcript full screen, drawn the way pi draws your own session: rendered markdown, and tool rows from the same renderers (with [pi-minimum-sufficient-output](https://github.com/jkeskikangas/pi-minimum-sufficient-output), one line per call). ↑↓, PgUp/PgDn and Home/End scroll it; it follows new output while you're at the end. `e` or ctrl+o expands tool output and full messages; esc returns to the list.
 - **`x`** clears an ended agent together with its ended children, or, on the `ended` row, every ended agent. The panel stays open.
@@ -67,7 +68,7 @@ Outside both, `pane: true` fails immediately with a clear message.
 Set in `~/.pi/agent/pi-actors.json`:
 
 ```json
-{ "maxDepth": 2, "maxSpawns": 50, "keepFinishedDays": 7, "brokerDownMinutes": 30 }
+{ "maxDepth": 2, "maxSpawns": 50, "keepFinishedDays": 7, "maxStateMB": 2048, "maxLogMB": 4, "brokerDownMinutes": 30 }
 ```
 
 - **`maxDepth`:** how many levels of children below you are allowed.
@@ -75,7 +76,9 @@ Set in `~/.pi/agent/pi-actors.json`:
 
 An agent can set lower limits for the children it starts, but never higher ones. When a limit is reached, the agent is told to do the work itself.
 
-- **`keepFinishedDays`:** how long a finished tree keeps its files: the event log and every child's session, which hold their transcripts. After that, they're deleted the next time a session uses pi-actors. A finished tree is one that was stopped, or whose root never came back.
+- **`keepFinishedDays`:** how long a finished tree keeps its files: the event log and every child's session, which hold their transcripts. After that, they're deleted the next time a session uses pi-actors, a broker starts, or you run `/actors clear`. A finished tree is one that was stopped, or whose root never came back.
+- **`maxStateMB`:** a budget for all of `~/.pi/agent/actors`. Over it, the oldest finished trees are deleted first, whatever their age. Running trees are never touched.
+- **`maxLogMB`:** a broker or keeper log over this size keeps its newest half in `<log>.1` and starts over. Runtime snapshots no tree uses any more are deleted after `keepFinishedDays` too.
 - **`brokerDownMinutes`:** how long children keep running while their broker is gone and cannot be restarted (for example, the disk is full). Meanwhile their keepers and the children themselves keep trying to restart it. After that, they stop. Applies to trees started after the change.
 
 ## How it works

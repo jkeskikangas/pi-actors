@@ -28,8 +28,13 @@ export interface FetchFilter {
 export interface Snapshot {
 	treeId: string;
 	self: string;
-	/** `running`: executing a run (not idle) on its current connection; absent from older brokers. */
-	agents: { id: string; parent: string | null; status: string; inc: number; reason?: string; connected: boolean; running?: boolean; placement?: string; paneId?: string; model?: string; fast?: boolean; mailbox: number; spawns: number; sessionFile?: string; task?: string }[];
+	/** Broker clock when the snapshot was taken (for elapsed times). */
+	now?: number;
+	/**
+	 * `running`: executing a run (not idle) on its current connection; absent from older brokers.
+	 * `activity` (live agents): "idle", "thinking" or "<tool>: <arg>". `model`: resolved when known.
+	 */
+	agents: { id: string; parent: string | null; status: string; inc: number; reason?: string; connected: boolean; running?: boolean; activity?: string; startedAt?: number; timeoutS?: number; placement?: string; paneId?: string; model?: string; fast?: boolean; mailbox: number; spawns: number; sessionFile?: string; task?: string }[];
 	liveChildren: number;
 	/** Agents not listed (the oldest ended ones), so the reply fits one frame. */
 	omitted?: number;
@@ -65,6 +70,8 @@ export class Client extends EventEmitter {
 	private watchdog: NodeJS.Timeout | undefined;
 	private checked = 0;
 	private running = false;
+	private activity: string | undefined;
+	private model: string | undefined;
 	connected = false;
 	usage: () => Record<string, number> | undefined = () => undefined;
 
@@ -199,7 +206,7 @@ export class Client extends EventEmitter {
 					this.owed.delete("hello");
 					this.realign(f.lastSeq);
 					for (const op of this.inflight) this.ask(`op:${op.seq}`, op); // retransmit in order
-					this.write({ t: "run", running: this.running }); // the broker keeps it per connection
+					this.write(this.runFrame()); // the broker keeps it per connection
 					clearInterval(this.hb);
 					this.hb = setInterval(() => this.write({ t: "hb", usage: this.usage() }), TIMING.heartbeatMs);
 					this.hb.unref();
@@ -375,7 +382,26 @@ export class Client extends EventEmitter {
 	/** Whether the agent is executing a run; restated on every reconnect. */
 	setRunning(running: boolean) {
 		this.running = running;
-		if (this.connected) this.write({ t: "run", running });
+		if (!running) this.activity = undefined;
+		if (this.connected) this.write(this.runFrame());
+	}
+
+	/** The tool the run is executing (`<tool>: <arg>`), or undefined while it thinks. */
+	setActivity(activity: string | undefined) {
+		if (activity === this.activity) return;
+		this.activity = activity;
+		if (this.connected && this.running) this.write(this.runFrame());
+	}
+
+	/** The model this agent resolved to ("provider/id"), shown even when it was inherited. */
+	setModel(model: string | undefined) {
+		if (!model || model === this.model) return;
+		this.model = model;
+		if (this.connected) this.write(this.runFrame());
+	}
+
+	private runFrame() {
+		return { t: "run", running: this.running, ...(this.running && this.activity ? { activity: this.activity } : {}), ...(this.model ? { model: this.model } : {}) };
 	}
 
 	stopTree() {

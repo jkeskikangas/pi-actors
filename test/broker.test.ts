@@ -171,6 +171,38 @@ test("run state: the broker reports a child running while it says so, again afte
 	root.close();
 });
 
+test("activity, resolved model and elapsed time ride the snapshot: idle, thinking, <tool>: <arg>", async () => {
+	const { root } = await tree();
+	const me = async () => (await root.inspect())?.agents.find((a) => a.id === "root");
+	const until = async (pred: (a: Awaited<ReturnType<typeof me>>) => boolean) => {
+		const end = Date.now() + 5000;
+		while (!pred(await me()) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+		return me();
+	};
+	root.setModel("claude-sdk/claude-opus-5-5");
+	assert.equal((await until((a) => a?.model === "claude-sdk/claude-opus-5-5"))?.activity, "idle", "an inherited model is reported once resolved");
+	root.setRunning(true);
+	assert.equal((await until((a) => a?.activity !== "idle"))?.activity, "thinking");
+	root.setActivity("bash: cargo test -p x");
+	assert.equal((await until((a) => a?.activity !== "thinking"))?.activity, "bash: cargo test -p x");
+	root.setActivity(undefined);
+	assert.equal((await until((a) => a?.activity === "thinking"))?.activity, "thinking");
+	root.setActivity("read: emit.rs");
+	root.setRunning(false);
+	assert.equal((await until((a) => a?.activity === "idle"))?.running, false, "a settled run drops its tool");
+	const r = (await root.op("spawn", { req: { task: "serve", context: "fresh", placement: "headless", timeoutS: 1200 } })) as { id: string };
+	const snap = await root.inspect();
+	const kid = snap?.agents.find((a) => a.id === r.id);
+	assert.equal(typeof snap?.now, "number");
+	assert.equal(kid?.timeoutS, 1200);
+	assert.ok(kid?.startedAt !== undefined && Math.abs(kid.startedAt - snap!.now!) < 10_000);
+	assert.equal((await root.op("kill", { target: r.id })).ok, true);
+	await receive(root, { kind: "down" });
+	assert.equal((await root.inspect())?.agents.find((a) => a.id === r.id)?.startedAt, undefined, "no elapsed time once down");
+	root.stopTree();
+	root.close();
+});
+
 test("broker SIGTERM stops the broker, not the tree: the child survives, a relaunched broker serves it again", async () => {
 	const { treeId, root } = await tree();
 	const r = (await root.op("spawn", spawnReq("serve"))) as { id: string };

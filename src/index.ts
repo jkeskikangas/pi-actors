@@ -14,9 +14,10 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { type Component, matchesKey, type OverlayHandle } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Client } from "./client/connection.ts";
-import { childLink, DEFAULT_KEEP_FINISHED_DAYS, ensureBroker, pruneFinishedTrees } from "./client/launcher.ts";
+import { childLink, ensureBroker } from "./client/launcher.ts";
+import { readRetention, sweepState } from "./client/retention.ts";
 import { cutReport, dedupeContext, ENTRY_TYPE, endNotice, formatDelivery, Mailroom } from "./client/mailroom.ts";
-import { type AgentItem, agentLine, editorFocused, endedRoots, initialState, items, type Line, type PanelAction, type PanelKey, type PanelState, press, summary, view, withSnapshot } from "./client/panel.ts";
+import { type AgentItem, agentLine, editorFocused, endedRoots, initialState, items, type Line, type PanelAction, type PanelKey, type PanelState, press, summary, toolActivity, view, withSnapshot } from "./client/panel.ts";
 import { captureRunner, readSession, renderDelivery, Transcript } from "./client/transcript.ts";
 import type { Snapshot } from "./client/connection.ts";
 import { fastPayload, supportsFast } from "./client/fast.ts";
@@ -220,15 +221,16 @@ export default function piActors(pi: ExtensionAPI) {
 		}
 	}
 
-	/** Once per process, when a root connects: clear old finished trees off the disk. */
+	/** Once per process, when a root connects: keep the state directory within its retention. */
 	let pruned = false;
 	function pruneOnce() {
 		if (pruned) return;
 		pruned = true;
-		const days = readSettings().keepFinishedDays;
-		const keep = typeof days === "number" && days >= 0 ? days : DEFAULT_KEEP_FINISHED_DAYS;
+		sweep();
+	}
+	function sweep() {
 		try {
-			pruneFinishedTrees(keep * 24 * 3600 * 1000);
+			sweepState(readRetention());
 		} catch {
 			// best effort
 		}
@@ -545,6 +547,7 @@ export default function piActors(pi: ExtensionAPI) {
 			const r = await c.op("forget", { target: id });
 			if (!r.ok) failed.push(`${id}: ${failText(r as { ok: false; error: string; detail?: string })}`);
 		}
+		sweep();
 		return failed;
 	}
 
@@ -571,6 +574,7 @@ export default function piActors(pi: ExtensionAPI) {
 		if (isChild() || rootTreeId(ctx) || carriedTreeId()) {
 			try {
 				await connect(ctx);
+				client?.setModel(modelName(ctx));
 			} catch (err) {
 				ctx.ui.notify(`pi-actors: ${(err as Error).message}`, "warning");
 			}
@@ -599,10 +603,31 @@ export default function piActors(pi: ExtensionAPI) {
 	pi.on("input", async (event) => {
 		lastRunInteractive = (event as { source?: string }).source === "interactive";
 	});
+	/** Tools executing now (parallel calls), newest last: the newest is the agent's activity. */
+	const tools = new Map<string, string>();
+	const showTools = () => client?.setActivity([...tools.values()].at(-1));
+	const modelName = (ctx: ExtensionContext) => (ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined);
+	pi.on("tool_execution_start", async (e) => {
+		tools.set(e.toolCallId, toolActivity(e.toolName, e.args));
+		showTools();
+	});
+	pi.on("tool_execution_end", async (e) => {
+		tools.delete(e.toolCallId);
+		showTools();
+	});
+	pi.on("model_select", async (_e, ctx) => {
+		client?.setModel(modelName(ctx));
+	});
+	pi.on("agent_end", async () => {
+		tools.clear();
+		showTools();
+	});
 	pi.on("agent_start", async (_e, ctx) => {
 		lastAssistantText = "";
 		lastAssistantError = undefined;
 		idle = false;
+		tools.clear();
+		client?.setModel(modelName(ctx));
 		client?.setRunning(true);
 		// A run started right after Esc: what was injected before it is gone (too young for the reclaim
 		// at settle) and would hold every later delivery. If pi kept it after all, the context hook (N1)
@@ -641,6 +666,7 @@ export default function piActors(pi: ExtensionAPI) {
 	pi.on("agent_settled", async (e, ctx) => {
 		idle = true;
 		abortedAt = (e as { aborted?: boolean } | undefined)?.aborted ? Date.now() : undefined;
+		tools.clear();
 		client?.setRunning(false);
 		ackPersisted(ctx);
 		// Pushes pi dropped (its queues are cleared on Esc) never reached the session: release their
@@ -804,8 +830,8 @@ export default function piActors(pi: ExtensionAPI) {
 				return ctx.ui.notify(failed.length ? `Not cleared: ${failed.join("; ")}` : `Cleared ${ids.length} ended subtree${ids.length === 1 ? "" : "s"}.`, failed.length ? "warning" : "info");
 			}
 			if (ctx.mode === "tui") return openPanel(ctx);
-			const rows = items({ snap, showEnded: true });
-			ctx.ui.notify(rows.length ? rows.map((it) => (it.kind === "ended" ? `${it.count} ended:` : `${"  ".repeat(it.depth)}${agentLine(it)}`)).join("\n") : "No agents.", "info");
+			const rows = items({ snap, showEnded: true }, true);
+			ctx.ui.notify(rows.length ? rows.map((it) => (it.kind === "ended" ? `${it.count} ended:` : it.kind === "stopped" ? `${"  ".repeat(it.depth)}${it.count} stopped:` : `${"  ".repeat(it.depth)}${agentLine(it)}`)).join("\n") : "No agents.", "info");
 		},
 	});
 

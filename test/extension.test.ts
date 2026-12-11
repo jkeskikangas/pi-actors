@@ -516,7 +516,7 @@ test("/actors clear removes ended agents (and their subtrees) but leaves running
 	assert.match(lastNote(h), /Cleared 1 ended subtree/);
 	const tree = await children(h);
 	assert.doesNotMatch(tree, /done1/);
-	assert.match(tree, /busy {2}running/);
+	assert.match(tree, /busy {2}(idle|thinking)/);
 	await h.command("actors", "clear");
 	assert.match(lastNote(h), /No ended agents/);
 });
@@ -535,7 +535,7 @@ test("panel: kitty-encoded keys work; x on the ended row clears every ended agen
 	h.press("\x1b[120u"); // "x" under the kitty keyboard protocol
 	await h.waitFor(() => !/ended/.test(h.overlayLines().join("\n")));
 	assert.ok(h.overlayOpen(), "the panel stays open");
-	assert.match(h.overlayLines().join("\n"), /here {2}running/);
+	assert.match(h.overlayLines().join("\n"), /here {2}(idle|thinking)/);
 	h.press("\x1b[102u"); // "f" on a headless agent explains instead of doing nothing
 	assert.match(lastNote(h), /headless/);
 	h.press("escape");
@@ -556,7 +556,7 @@ test("a delivery renders as one collapsed line; expanded shows what the model re
 	assert.match(expanded, /echo:echo/);
 });
 
-test("in tui, the widget counts subagents executing a run, hides when none is, and clears when the tree stops", async () => {
+test("in tui, the widget counts live and active subagents, and clears when the tree stops", async () => {
 	const h = root({ mode: "tui" });
 	await h.fire("session_start", { reason: "startup" });
 	const widget = () => h.widgets["pi-actors"]?.[0];
@@ -565,14 +565,16 @@ test("in tui, the widget counts subagents executing a run, hides when none is, a
 	await h.tool("send", { to: "w1", text: "hi" });
 	await h.waitFor(() => /echo:hi/.test(h.inbox()));
 	await new Promise((r) => setTimeout(r, 5500)); // one widget refresh with both children idle
-	assert.equal(widget(), undefined, "idle children are not running");
+	assert.equal(widget(), "pi-actors · 2 live (0 active)", "idle children are live, not active");
 	await h.tool("send", { to: "w1", text: "busy" });
-	await h.waitFor(() => widget() === "pi-actors · 1 subagent running", 8000);
+	await h.waitFor(() => widget() === "pi-actors · 2 live (1 active)", 8000);
 	await h.tool("send", { to: "w2", text: "busy" });
-	await h.waitFor(() => widget() === "pi-actors · 2 subagents running", 8000);
+	await h.waitFor(() => widget() === "pi-actors · 2 active", 8000);
 	await h.tool("send", { to: "w2", text: "idle" });
-	await h.waitFor(() => widget() === "pi-actors · 1 subagent running", 8000);
+	await h.waitFor(() => widget() === "pi-actors · 2 live (1 active)", 8000);
 	await h.tool("stop", { id: "w1" });
+	await h.waitFor(() => widget() === "pi-actors · 1 live (0 active)", 8000);
+	await h.tool("stop", { id: "w2" });
 	await h.waitFor(() => widget() === undefined, 8000);
 	await h.command("actors", "stop");
 	await h.waitFor(() => h.widgets["pi-actors"] === undefined, 8000);

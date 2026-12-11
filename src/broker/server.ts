@@ -23,6 +23,9 @@ interface Conn {
 	inc?: number;
 	/** The agent says it is executing a run (memory only: every connection restates it). */
 	running?: boolean;
+	/** What the run is doing (`<tool>: <arg>`), absent when thinking; and the agent's resolved model. */
+	activity?: string;
+	model?: string;
 	lastSeen: number;
 	buf: string;
 	/** Frames of one connection run strictly in arrival order, one at a time (sender seq order). */
@@ -380,6 +383,8 @@ export async function startBroker(dir: string, sock: string, config: Config): Pr
 				return;
 			case "run":
 				c.running = !!f.running;
+				c.activity = c.running && typeof f.activity === "string" && f.activity ? f.activity.slice(0, 80) : undefined;
+				if (typeof f.model === "string" && f.model) c.model = f.model.slice(0, 120);
 				return writeStatus();
 			case "bye":
 				return; // the close that follows disconnects; the reason is informational
@@ -399,15 +404,21 @@ export async function startBroker(dir: string, sock: string, config: Config): Pr
 	};
 
 	type Agent = TreeState["agents"][string];
-	const agentView = (a: Agent, taskChars: number) => ({
-		id: a.id, parent: a.parent, status: a.status, inc: a.inc, reason: a.reason, connected: a.connected, running: a.status === "live" && !!agentConn.get(a.id)?.running,
-		placement: a.spec?.placement, paneId: a.paneId, model: a.spec?.model, fast: a.spec?.fast, mailbox: (st.mailbox[a.id] ?? []).length, spawns: a.spawns, limits: a.limits, sessionFile: a.sessionFile, task: taskChars > 0 ? a.spec?.task?.slice(0, taskChars) : undefined,
-	});
+	const agentView = (a: Agent, taskChars: number) => {
+		const conn = a.status === "down" ? undefined : agentConn.get(a.id);
+		const running = a.status === "live" && !!conn?.running;
+		const activity = a.status !== "live" ? undefined : running ? (conn?.activity ?? "thinking") : "idle";
+		return {
+		id: a.id, parent: a.parent, status: a.status, inc: a.inc, reason: a.reason, connected: a.connected, running, activity,
+		startedAt: a.status === "down" ? undefined : a.startedAt, timeoutS: a.spec?.timeoutS,
+		placement: a.spec?.placement, paneId: a.paneId, model: conn?.model ?? a.spec?.model, fast: a.spec?.fast, mailbox: (st.mailbox[a.id] ?? []).length, spawns: a.spawns, limits: a.limits, sessionFile: a.sessionFile, task: taskChars > 0 ? a.spec?.task?.slice(0, taskChars) : undefined,
+		};
+	};
 
 	/** The whole tree (status.json), or what fits one frame (the inspect reply). */
 	const inspect = (forId: string, full = false) => {
 		const all = Object.values(st.agents);
-		const base = { treeId: st.treeId, self: forId, liveChildren: all.filter((a) => a.parent === forId && a.status !== "down").length };
+		const base = { treeId: st.treeId, self: forId, now: Date.now(), liveChildren: all.filter((a) => a.parent === forId && a.status !== "down").length };
 		if (full) return { ...base, agents: all.map((a) => agentView(a, 200)) };
 		const listed = (ended: number): Set<string> => {
 			const keep = new Set<string>();
