@@ -179,8 +179,10 @@ test("activity, resolved model and elapsed time ride the snapshot: idle, thinkin
 		while (!pred(await me()) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
 		return me();
 	};
-	root.setModel("claude-sdk/claude-opus-5-5");
-	assert.equal((await until((a) => a?.model === "claude-sdk/claude-opus-5-5"))?.activity, "idle", "an inherited model is reported once resolved");
+	root.setModel("claude-sdk/claude-opus-5-5", "high");
+	const resolved = await until((a) => a?.model === "claude-sdk/claude-opus-5-5");
+	assert.equal(resolved?.activity, "idle", "an inherited model is reported once resolved");
+	assert.equal(resolved?.thinking, "high");
 	root.setRunning(true);
 	assert.equal((await until((a) => a?.activity !== "idle"))?.activity, "thinking");
 	root.setActivity("bash: cargo test -p x");

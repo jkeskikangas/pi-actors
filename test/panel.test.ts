@@ -47,7 +47,7 @@ test("labels read as words; models are shortened; ended agents drop pane and que
 	assert.equal(shortModel("claude-sdk/claude-opus-5-5"), "opus-5-5");
 	const st = { ...initialState(snap()), showEnded: true };
 	const text = view(st, 200, 30, () => []).body.map((l) => l.text).join("\n");
-	assert.match(text, /◦ be {2}idle · opus-5-5 · fast · pane/, "a live agent between runs is idle, with a hollow mark");
+	assert.match(text, /◦ be {2}idle · opus-5-5\/fast · pane/, "a live agent between runs is idle, with a hollow mark");
 	assert.match(text, /○ old {2}stopped, exit unconfirmed$/m);
 });
 
@@ -67,7 +67,7 @@ test("live rows show activity, resolved model and elapsed time (against the time
 	const s = {
 		...snap([
 			agent("root", null as never),
-			agent("t", "root", "live", { running: true, activity: "thinking", model: "claude-sdk/claude-sonnet-5", startedAt: now - 14 * 60_000, timeoutS: 1200 }),
+			agent("t", "root", "live", { running: true, activity: "thinking", model: "claude-sdk/claude-sonnet-5", startedAt: now - 14 * 60_000, timeoutS: 1200, thinking: "low", fast: true }),
 			agent("b", "root", "live", { running: true, activity: "bash: cargo test -p emit", model: "openai/gpt-6", startedAt: now - 90 * 60_000 }),
 			agent("i", "root", "live", { activity: "idle", model: "claude-sdk/claude-opus-5-5", startedAt: now - 5_000 }),
 			agent("d", "root", "down", { reason: "normal", startedAt: now - 5_000 }),
@@ -76,9 +76,9 @@ test("live rows show activity, resolved model and elapsed time (against the time
 	};
 	const lines = view({ ...initialState(s), showEnded: true }, 200, 30, () => []).body;
 	const text = lines.map((l) => l.text).join("\n");
-	assert.match(text, /● t {2}thinking · sonnet-5 · 14m\/20m$/m);
-	assert.match(text, /● b {2}bash: cargo test -p emit · gpt-6 · 1h30m$/m);
-	assert.match(text, /◦ i {2}idle · opus-5-5 · 5s$/m);
+	assert.match(text, /● t {2}thinking · 14m\/20m · sonnet-5\/low\/fast$/m);
+	assert.match(text, /● b {2}bash: cargo test -p emit · 1h30m · gpt-6$/m);
+	assert.match(text, /◦ i {2}idle · 5s · opus-5-5$/m);
 	assert.match(text, /○ d {2}finished$/m, "no elapsed time on ended rows");
 	assert.equal(lines.find((l) => /◦ i/.test(l.text))?.tone, "dim", "idle rows are dim");
 	assert.equal(duration(59_999), "59s");

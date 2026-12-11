@@ -34,7 +34,7 @@ export interface Snapshot {
 	 * `running`: executing a run (not idle) on its current connection; absent from older brokers.
 	 * `activity` (live agents): "idle", "thinking" or "<tool>: <arg>". `model`: resolved when known.
 	 */
-	agents: { id: string; parent: string | null; status: string; inc: number; reason?: string; connected: boolean; running?: boolean; activity?: string; startedAt?: number; timeoutS?: number; placement?: string; paneId?: string; model?: string; fast?: boolean; mailbox: number; spawns: number; sessionFile?: string; task?: string }[];
+	agents: { id: string; parent: string | null; status: string; inc: number; reason?: string; connected: boolean; running?: boolean; activity?: string; thinking?: string; startedAt?: number; timeoutS?: number; placement?: string; paneId?: string; model?: string; fast?: boolean; mailbox: number; spawns: number; sessionFile?: string; task?: string }[];
 	liveChildren: number;
 	/** Agents not listed (the oldest ended ones), so the reply fits one frame. */
 	omitted?: number;
@@ -72,6 +72,7 @@ export class Client extends EventEmitter {
 	private running = false;
 	private activity: string | undefined;
 	private model: string | undefined;
+	private thinking: string | undefined;
 	connected = false;
 	usage: () => Record<string, number> | undefined = () => undefined;
 
@@ -393,15 +394,18 @@ export class Client extends EventEmitter {
 		if (this.connected && this.running) this.write(this.runFrame());
 	}
 
-	/** The model this agent resolved to ("provider/id"), shown even when it was inherited. */
-	setModel(model: string | undefined) {
-		if (!model || model === this.model) return;
-		this.model = model;
+	/** The model ("provider/id") and thinking level this agent resolved to, shown even when inherited. */
+	setModel(model: string | undefined, thinking?: string) {
+		const m = model || this.model;
+		const t = thinking || this.thinking;
+		if (m === this.model && t === this.thinking) return;
+		this.model = m;
+		this.thinking = t;
 		if (this.connected) this.write(this.runFrame());
 	}
 
 	private runFrame() {
-		return { t: "run", running: this.running, ...(this.running && this.activity ? { activity: this.activity } : {}), ...(this.model ? { model: this.model } : {}) };
+		return { t: "run", running: this.running, ...(this.running && this.activity ? { activity: this.activity } : {}), ...(this.model ? { model: this.model } : {}), ...(this.thinking ? { thinking: this.thinking } : {}) };
 	}
 
 	stopTree() {

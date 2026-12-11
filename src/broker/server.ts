@@ -26,6 +26,7 @@ interface Conn {
 	/** What the run is doing (`<tool>: <arg>`), absent when thinking; and the agent's resolved model. */
 	activity?: string;
 	model?: string;
+	thinking?: string;
 	lastSeen: number;
 	buf: string;
 	/** Frames of one connection run strictly in arrival order, one at a time (sender seq order). */
@@ -385,6 +386,7 @@ export async function startBroker(dir: string, sock: string, config: Config): Pr
 				c.running = !!f.running;
 				c.activity = c.running && typeof f.activity === "string" && f.activity ? f.activity.slice(0, 80) : undefined;
 				if (typeof f.model === "string" && f.model) c.model = f.model.slice(0, 120);
+				if (typeof f.thinking === "string" && f.thinking) c.thinking = f.thinking.slice(0, 16);
 				return writeStatus();
 			case "bye":
 				return; // the close that follows disconnects; the reason is informational
@@ -411,7 +413,7 @@ export async function startBroker(dir: string, sock: string, config: Config): Pr
 		return {
 		id: a.id, parent: a.parent, status: a.status, inc: a.inc, reason: a.reason, connected: a.connected, running, activity,
 		startedAt: a.status === "down" ? undefined : a.startedAt, timeoutS: a.spec?.timeoutS,
-		placement: a.spec?.placement, paneId: a.paneId, model: conn?.model ?? a.spec?.model, fast: a.spec?.fast, mailbox: (st.mailbox[a.id] ?? []).length, spawns: a.spawns, limits: a.limits, sessionFile: a.sessionFile, task: taskChars > 0 ? a.spec?.task?.slice(0, taskChars) : undefined,
+		placement: a.spec?.placement, paneId: a.paneId, model: conn?.model ?? a.spec?.model, thinking: conn?.thinking ?? a.spec?.thinking, fast: a.spec?.fast, mailbox: (st.mailbox[a.id] ?? []).length, spawns: a.spawns, limits: a.limits, sessionFile: a.sessionFile, task: taskChars > 0 ? a.spec?.task?.slice(0, taskChars) : undefined,
 		};
 	};
 

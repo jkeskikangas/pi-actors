@@ -13,6 +13,7 @@ export type AgentItem = {
 	reason?: string;
 	model?: string;
 	fast?: boolean;
+	thinking?: string;
 	placement?: string;
 	mailbox: number;
 	sessionFile?: string;
@@ -128,7 +129,7 @@ function sections(snap: Snapshot, open: Set<string> | true = new Set()): { runni
 
 const item = (a: SnapAgent, depth: number, clearable: boolean, now: number): AgentItem => ({
 	kind: "agent", id: a.id, status: a.status, reason: a.reason, model: a.model, fast: a.fast, placement: a.placement, mailbox: a.mailbox, sessionFile: a.sessionFile,
-	...(a.activity ? { activity: a.activity } : {}), ...(a.running ? { running: true } : {}),
+	...(a.thinking ? { thinking: a.thinking } : {}), ...(a.activity ? { activity: a.activity } : {}), ...(a.running ? { running: true } : {}),
 	...(isActive(a.status) && a.startedAt !== undefined ? { elapsed: elapsed(now - a.startedAt, a.timeoutS) } : {}),
 	depth, ended: !isActive(a.status), clearable,
 });
@@ -239,9 +240,10 @@ export const isIdle = (it: AgentItem) => it.status === "live" && !it.running;
 export function agentLine(it: AgentItem): string {
 	const parts = [it.status === "live" ? (it.running ? it.activity && it.activity !== "idle" ? it.activity : "thinking" : "idle") : statusLabel(it.status, it.reason)];
 	const model = shortModel(it.model);
-	if (model) parts.push(model);
 	if (it.elapsed && !it.ended) parts.push(it.elapsed);
-	if (it.fast) parts.push("fast");
+	// Compact: "gpt-6/low/fast".
+	const spec = [model, it.thinking, it.fast ? "fast" : undefined].filter(Boolean).join("/");
+	if (spec) parts.push(spec);
 	if (it.placement === "pane" && !it.ended) parts.push("pane");
 	if (it.mailbox && !it.ended) parts.push(`${it.mailbox} queued`);
 	return `${it.ended ? "○" : isIdle(it) ? "◦" : "●"} ${it.id}  ${parts.join(" · ")}`;

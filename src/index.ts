@@ -574,7 +574,7 @@ export default function piActors(pi: ExtensionAPI) {
 		if (isChild() || rootTreeId(ctx) || carriedTreeId()) {
 			try {
 				await connect(ctx);
-				client?.setModel(modelName(ctx));
+				client?.setModel(modelName(ctx), pi.getThinkingLevel?.());
 			} catch (err) {
 				ctx.ui.notify(`pi-actors: ${(err as Error).message}`, "warning");
 			}
@@ -616,7 +616,10 @@ export default function piActors(pi: ExtensionAPI) {
 		showTools();
 	});
 	pi.on("model_select", async (_e, ctx) => {
-		client?.setModel(modelName(ctx));
+		client?.setModel(modelName(ctx), pi.getThinkingLevel?.());
+	});
+	pi.on("thinking_level_select", async (_e, ctx) => {
+		client?.setModel(modelName(ctx), pi.getThinkingLevel?.());
 	});
 	pi.on("agent_end", async () => {
 		tools.clear();
@@ -627,7 +630,7 @@ export default function piActors(pi: ExtensionAPI) {
 		lastAssistantError = undefined;
 		idle = false;
 		tools.clear();
-		client?.setModel(modelName(ctx));
+		client?.setModel(modelName(ctx), pi.getThinkingLevel?.());
 		client?.setRunning(true);
 		// A run started right after Esc: what was injected before it is gone (too young for the reclaim
 		// at settle) and would hold every later delivery. If pi kept it after all, the context hook (N1)
