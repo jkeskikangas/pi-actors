@@ -1,4 +1,5 @@
 // Broker process entry: node <runtime>/broker/main.ts <treeDir> <socket> <config.json>
+import { readRetention, sweepState } from "../client/retention.ts";
 import { isIoError, loadConfig } from "../runtime.ts";
 import { startBroker } from "./server.ts";
 
@@ -22,6 +23,15 @@ process.on("unhandledRejection", fatal("unhandled rejection"));
 try {
 	const broker = await startBroker(dir, sock, config);
 	console.log(`broker ${process.pid} listening on ${sock}`);
+	// Keep the state directory bounded: every broker start sweeps it (after listening, off the start path).
+	setTimeout(() => {
+		try {
+			const r = sweepState(readRetention());
+			if (r.pruned.length || r.rotated.length || r.runtimes.length) console.log(`${new Date().toISOString()} retention: pruned ${r.pruned.length} finished tree(s), rotated ${r.rotated.length} log(s), removed ${r.runtimes.length} runtime snapshot(s); ${Math.round(r.bytes / 1048576)} MB kept`);
+		} catch (err) {
+			console.error(`${new Date().toISOString()} retention sweep failed:`, err);
+		}
+	}, 1000).unref();
 	// A signal stops this process, not the tree: Keepers wait out the grace period and reconnect
 	// to a relaunched broker. Only `stop_tree` (or every agent ending) finishes the tree.
 	for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => void broker.close());

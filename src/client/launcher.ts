@@ -52,16 +52,27 @@ export function pruneFinishedTrees(keepMs: number, now = Date.now()): string[] {
 			const st = JSON.parse(readFileSync(status, "utf8")) as { finished?: boolean; pruned?: string };
 			if (st.finished !== true || st.pruned) continue;
 			if (now - statSync(status).mtimeMs < keepMs) continue;
-			if (lockHeld(dir)) continue; // a broker still shutting down
-			for (const entry of readdirSync(dir)) if (entry !== "status.json") rmSync(join(dir, entry), { recursive: true, force: true });
-			writeFileAtomicSync(status, JSON.stringify({ finished: true, pruned: new Date(now).toISOString() }));
-			pruned.push(id);
+			if (pruneTree(dir, now)) pruned.push(id);
 		} catch {
 			// unreadable or vanished: leave it
 		}
 	}
 	return pruned;
 }
+
+/** Remove all of a finished tree but its finished marker; false while a broker holds its lock. */
+export function pruneTree(dir: string, now = Date.now()): boolean {
+	if (lockHeld(dir)) return false; // a broker still shutting down
+	try {
+		for (const entry of readdirSync(dir)) if (entry !== "status.json") rmSync(join(dir, entry), { recursive: true, force: true });
+		writeFileAtomicSync(join(dir, "status.json"), JSON.stringify({ finished: true, pruned: new Date(now).toISOString() }));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export const treeLocked = (dir: string) => lockHeld(dir);
 
 function lockHeld(dir: string, thisBoot = false): boolean {
 	try {
