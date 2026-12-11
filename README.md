@@ -1,106 +1,105 @@
 # pi-actors
 
-Subagents for [pi](https://pi.dev). An agent can start child agents, each with a fresh context or a copy of its own conversation, on any model. It can message them and stop them. Their results and messages arrive in the conversation by themselves.
+Subagents for [pi](https://pi.dev), built like Erlang processes. An agent spawns children, each with a fresh context or a fork of its own conversation, on any model. It messages them, stops them, resumes them, and gets their reports pushed back. The tree survives reloads, crashes and broker restarts.
 
 ```
 pi install npm:pi-actors
 ```
 
-## Why it's built this way
+## Why pi-actors
 
-Running agents in the background goes wrong in predictable ways: messages get lost or delivered twice, children keep running after their parent is gone, a reload or crash breaks everything, and agents waste turns polling for results. pi-actors is designed so that none of these can happen, and then checked to make sure they don't.
+- **A supervision tree.** Every agent has a parent. When an agent ends, its parent is told once, with the reason. When a parent is gone for good, its children are stopped, and theirs: nothing runs and spends tokens unseen.
+- **Nothing lost, nothing twice.** Your session can reload, the terminal can close, the coordinating broker can crash. Children keep running, and every message is acted on exactly once.
+- **No polling.** Reports and messages arrive in the conversation by themselves. An agent waiting on children ends its turn and is woken up.
+- **Any model, fresh or forked.** Each child picks its model, thinking level and fast mode, a working directory (a git worktree, say), a timeout, and whether it starts fresh or with a copy of the parent's conversation.
+- **Three small tools.** `spawn`, `send` and `stop`, about 700 tokens of context.
+- **See what every agent is doing.** A live panel shows each agent's current tool or thinking, model, and elapsed time.
+- **Bounded disk use.** Transcripts and logs are kept for debugging, then pruned by age and by a total size budget.
+- **Checked, not just tested.** The protocol is specified in [Quint](https://quint-lang.org) and model-checked against crashes, reloads, retries and restarts. Injected bugs are caught every time.
 
-- **Nothing is lost when something goes wrong.** Your session can reload, you can close the terminal, or the background process coordinating the agents can crash. Messages and children survive all of it, and every message is acted on exactly once, never dropped and never duplicated.
-- **No orphaned agents.** If an agent goes away and doesn't come back within a short grace period, its children are stopped, and so are theirs. Nothing keeps running and spending tokens unseen.
-- **No polling.** Results and messages are pushed into the agent's conversation when they arrive. An agent waiting for children simply ends its turn and is woken up.
-- **Three tools, small and hard to misuse.** `spawn`, `send` and `stop` add about 700 tokens to the context. There are no multi-purpose tools with dozens of options for the model to get wrong.
-- **One voice talks to you.** Agents only talk to each other. A question can travel up the tree, parent by parent, and only your session's agent asks you, in its own words and its own way. When agents delegate and when they escalate is up to your workflow, not built into the tools.
-- **Checked, not just tested.** The coordination protocol is written as formal models in [Quint](https://quint-lang.org), a specification language built on TLA+'s logic: message delivery, the agent lifecycle (clearing ended agents included), and which process may act as which agent. Tools explore thousands of interleavings of crashes, reloads, retries and restarts against their guarantees. Deliberately injected bugs are caught every time, and the implementation is tested against the same guarantees.
-
-## The three tools
+## Tools
 
 | Tool | What it does |
 |---|---|
-| `spawn{task, name?, model?, thinking?, fast?, fork?, cwd?, pane?, timeout_minutes?, resume?}` | Starts a child and returns its id immediately. `fork: true` gives the child a copy of this conversation. `model` can be any provider's model, and `cwd` can point to, say, a git worktree. `pane: true` runs the child in a visible pane when pi runs inside [herdr](https://herdr.dev) or tmux. |
-| `send{to, text, reply_to?, urgent?}` | Sends a message to any agent in the tree that has not ended (by id), or to `"parent"`. It doesn't wait for a reply. A message over 16K characters arrives cut. `reply_to` answers a message. |
-| `stop{id}` | Stops a descendant, together with its own children. |
-
-`fast: true` runs the child in its provider's fast mode, which costs more: Anthropic Messages API requests get `speed: "fast"` (beta `fast-mode-2026-02-01`), OpenAI requests (Responses, Codex Responses, Chat Completions) get `service_tier: "priority"`. When the model can be resolved at spawn, an unsupported one is rejected; providers such as `claude-sdk` (Claude Agent SDK) are not supported. A resume keeps fast mode unless it sets `fast` itself.
+| `spawn{task, name?, model?, thinking?, fast?, fork?, cwd?, pane?, timeout_minutes?, resume?}` | Starts a child and returns its id at once. `fork: true` gives it a copy of this conversation. `timeout_minutes` stops it after that long. `resume: "<id>"` restarts an ended child with its conversation. `pane: true` runs it in a visible herdr or tmux pane. |
+| `send{to, text, reply_to?, urgent?}` | Messages any live agent in the tree, or `"parent"`. It doesn't wait. `reply_to` answers a message; `urgent` interrupts before the next turn. |
+| `stop{id}` | Stops a descendant and its children. |
 
 What arrives by itself:
 
-- **Reports:** each time a child finishes a piece of work, its final answer is delivered to its parent (over 16K characters, it is cut and names the child's session file, which holds the full text). The child then waits; another `send` continues it.
-- **Messages and answers:** from other agents. Answers say which message they reply to.
-- **End notices:** if a child crashes, times out or is lost, the parent hears about it once, with the reason. A child the parent stopped itself ends quietly.
+- **Reports:** a child's final answer each time it finishes a piece of work (over 16K characters, cut, naming the session file with the full text). The child then waits; another `send` continues it.
+- **Messages and answers** from other agents.
+- **End notices:** a child that crashed, timed out or was lost is reported once, with the reason.
 
-In the chat, each delivery shows as one dim line, such as `⇢ report from backend`, and expands to the full text the agent read.
+Each delivery shows as one dim line, such as `⇢ report from backend`, and expands to the full text.
 
-A typical pattern: start a few children, end the turn, and act on their reports as they arrive.
+`fast: true` uses the provider's fast mode, at a higher price: `speed: "fast"` on the Anthropic Messages API, `service_tier: "priority"` on OpenAI. A model known not to support it is rejected at spawn.
 
 ## The agents panel
 
-While subagents are live, a line under the editor says how many, and how many are working (not idle): `pi-actors · 2 live (1 active)`, or `pi-actors · 2 active` when all are. Press **↓ on an empty editor**, or run `/actors`, to open the panel. It takes the editor's place, like pi's own selectors.
+Below the editor: `pi-actors · 2 live (1 active)`, or `pi-actors · 2 active` when every live agent is working. Press **↓ on an empty editor**, or run `/actors`, to open the panel.
 
-- **Running agents come first**, in tree order, with what they are doing (`idle`, `thinking`, or the tool, like `bash: cargo test -p …`), their resolved model (inherited too), how long they have run (`14m`, or `14m/20m` against a timeout) and placement. Idle agents are dim, with a hollow mark.
-- **Stopped children of a running agent fold under it**, `▸ 20 stopped`: that agent may still resume them, so only it can clear them. Enter unfolds them.
-- **Ended agents fold into one row**, `▸ 5 ended`. Enter unfolds it. Their transcripts stay readable until you clear them.
-- **Enter** shows an agent's transcript full screen, drawn the way pi draws your own session: rendered markdown, and tool rows from the same renderers (with [pi-minimum-sufficient-output](https://github.com/jkeskikangas/pi-minimum-sufficient-output), one line per call). ↑↓, PgUp/PgDn and Home/End scroll it; it follows new output while you're at the end. `e` or ctrl+o expands tool output and full messages; esc returns to the list.
-- **`x`** clears an ended agent together with its ended children, or, on the `ended` row, every ended agent. The panel stays open.
-- **`f`** jumps to an agent's pane, when it runs in one.
+```
+❯ ● coord  thinking · 14m/20m · gpt-6.2-sol/low/fast
+    ● coord.api  bash: cargo test -p emit · 3m · opus-5-5
+    ▸ 20 stopped
+  ◦ docs  idle · 41m · sonnet-5 · pane
+  ▸ 4 ended
+```
 
-## Panes in herdr or tmux (optional)
+- **Live agents first**, in tree order: what they are doing (`idle`, `thinking`, or the running tool), elapsed time (against `timeout_minutes` when set), and model/thinking/fast as resolved, inherited ones included. Idle agents are dim, with a hollow mark.
+- **Stopped children of a running agent fold under it** (`▸ 20 stopped`): that agent may still resume them, so only it can clear them.
+- **Ended agents fold into one row** (`▸ 4 ended`); their transcripts stay readable until cleared.
+- **Enter** unfolds a row, or opens an agent's transcript full screen, rendered the way pi renders your session. `e` or ctrl+o expands tool output; esc goes back.
+- **`x`** clears an ended agent with its ended children, or, on the `ended` row, all of them. **`f`** jumps to an agent's pane.
 
-Everything works in a plain terminal. If pi runs inside [herdr](https://herdr.dev) or tmux, you also get:
+## Panes (optional)
 
-- **Visible children:** `pane: true` puts a child in its own pane next to yours, where you can watch it and talk to it. If tmux runs inside herdr, the panes open in tmux, the multiplexer you're actually looking at.
-
-Outside both, `pane: true` fails immediately with a clear message.
+Inside [herdr](https://herdr.dev) or tmux, `pane: true` puts a child in its own pane, where you can watch it and talk to it. Elsewhere, `pane: true` fails with a clear message; everything else works in a plain terminal.
 
 ## Commands
 
 - **`/actors`** opens the panel (without a TUI, it prints the tree).
-- **`/actors stop <id>`** stops one agent, and **`/actors stop`** stops all of them.
-- **`/actors clear`** removes every ended agent from the tree.
-- **`/new`** stops the whole tree: a new session starts with no agents. `/resume`, `/fork` and reloads keep the tree running.
+- **`/actors stop <id>`** stops one agent; **`/actors stop`** stops the whole tree.
+- **`/actors clear`** removes every ended agent and runs the retention sweep.
+- **`/new`** stops the tree. `/resume`, `/fork` and reloads keep it running.
 
 ## Settings
 
-Set in `~/.pi/agent/pi-actors.json`:
+`~/.pi/agent/pi-actors.json`:
 
 ```json
 { "maxDepth": 2, "maxSpawns": 50, "keepFinishedDays": 7, "maxStateMB": 2048, "maxLogMB": 4, "brokerDownMinutes": 30 }
 ```
 
-- **`maxDepth`:** how many levels of children below you are allowed.
-- **`maxSpawns`:** how many agents can run at once below you. An agent that finishes, fails to start or is stopped frees its place.
+- **`maxDepth`:** levels of children allowed below you.
+- **`maxSpawns`:** agents running at once below you. One that ends frees its place. An agent can set lower limits for its children, never higher.
+- **`keepFinishedDays`:** how long a finished tree keeps its event log and transcripts.
+- **`maxStateMB`:** budget for all of `~/.pi/agent/actors`. Over it, the oldest finished trees go first, whatever their age.
+- **`maxLogMB`:** a broker or keeper log over this size keeps its newest half in `<log>.1` and starts over.
+- **`brokerDownMinutes`:** how long children keep running while their broker is gone and cannot be restarted; then they stop.
 
-An agent can set lower limits for the children it starts, but never higher ones. When a limit is reached, the agent is told to do the work itself.
+## Retention
 
-- **`keepFinishedDays`:** how long a finished tree keeps its files: the event log and every child's session, which hold their transcripts. After that, they're deleted the next time a session uses pi-actors, a broker starts, or you run `/actors clear`. A finished tree is one that was stopped, or whose root never came back.
-- **`maxStateMB`:** a budget for all of `~/.pi/agent/actors`. Over it, the oldest finished trees are deleted first, whatever their age. Running trees are never touched.
-- **`maxLogMB`:** a broker or keeper log over this size keeps its newest half in `<log>.1` and starts over. Runtime snapshots no tree uses any more are deleted after `keepFinishedDays` too.
-- **`brokerDownMinutes`:** how long children keep running while their broker is gone and cannot be restarted (for example, the disk is full). Meanwhile their keepers and the children themselves keep trying to restart it. After that, they stop. Applies to trees started after the change.
+A sweep runs when a session connects to a tree, when a broker starts, and on `/actors clear`. It prunes finished trees past `keepFinishedDays`, then the oldest finished trees while the state directory is over `maxStateMB`; rotates oversized logs; and removes runtime snapshots no tree uses and leftover files of dead sessions. A running tree is never pruned. A pruned tree keeps a tiny marker so it is never restarted as an empty tree.
 
 ## How it works
 
-Each tree of agents is coordinated by one small background process, the broker. Every change it makes is written to disk before it is confirmed, so after a crash it can be restarted and carry on exactly where it was. Agents that run without a visible pane are each watched by a tiny keeper process, which keeps them alive if the broker restarts and restarts a broker that died. Stopping the broker with a signal (SIGTERM, SIGINT, SIGHUP) counts as such a restart, not as stopping the tree (`/actors stop`, `/new`). Each tree runs from its own copy of this extension's code, so updating pi in the middle of a run never mixes versions.
+One small broker process coordinates each tree. Every change is written to disk before it is confirmed, so a crashed broker restarts exactly where it was. Each headless child is watched by a tiny keeper, which keeps it alive across broker restarts and relaunches a broker that died. Each tree runs from its own snapshot of this extension's code, so updating pi mid-run never mixes versions.
 
-The design (`designs/pi-actors.md`), the spec (`specs/pi-actors.md`) and the formal model (`model/`) are in the repository.
-
-## With pi-verified-goal
-
-Under [pi-verified-goal](https://github.com/jkeskikangas/pi-verified-goal)'s `/goal`, an agent that is waiting on its children is neither pushed to continue nor paused. Their reports wake it up.
+Design (`designs/pi-actors.md`), spec (`specs/pi-actors.md`) and formal models (`model/`) are in the repository.
 
 ## Requirements
 
-- pi 1.0 or newer, running on Node 22.18 or newer.
-- Optional: herdr 0.9 or newer, or tmux 3.2 or newer, for panes.
+- pi 1.0 or newer on Node 22.18 or newer.
+- Optional: herdr 0.9+ or tmux 3.2+ for panes.
 
 ## Development
 
 ```
 npm install
 npm test            # unit, property, broker and extension tests (no model calls)
-npm run test:live   # real pi with a scripted model: round trip, fork, a tmux pane, and a herdr pane (inside herdr only)
-npm run model       # the Quint models: scenarios, simulation, and the injected-bug suite
+npm run typecheck
+npm run test:live   # real pi with a scripted model
+npm run model       # Quint models: scenarios, simulation, injected bugs
 ```
